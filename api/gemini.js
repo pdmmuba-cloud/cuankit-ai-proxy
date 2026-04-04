@@ -1,3 +1,5 @@
+export const config = { maxDuration: 60 };
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -23,10 +25,20 @@ export default async function handler(req, res) {
   }
 
   try {
+    // 55s timeout — leave 5s buffer before Vercel's 60s limit
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 55000);
+
     const apiRes = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + GEMINI_KEY,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      }
     );
+    clearTimeout(timeout);
 
     if (!apiRes.ok) {
       const err = await apiRes.json();
@@ -42,6 +54,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json(JSON.parse(jsonMatch[0]));
   } catch (e) {
+    if (e.name === 'AbortError') return res.status(504).json({ error: 'Gemini timeout (55s)' });
     return res.status(500).json({ error: e.message });
   }
 }
